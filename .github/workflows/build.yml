@@ -3,7 +3,7 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -20,22 +20,30 @@ jobs:
             autoconf libtool pkg-config zlib1g-dev \
             libncurses5-dev libncursesw5-dev libtinfo5 \
             cmake libffi-dev libssl-dev automake \
-            python3-pip 2>&1 | tail -20
+            python3-pip 2>&1 | tail -30
 
       - name: Verify Java
         run: |
           java -version
           javac -version
+          echo "JAVA_HOME=$JAVA_HOME"
 
       - name: Install buildozer
         run: |
           pip install --user buildozer
           echo "$HOME/.local/bin" >> $GITHUB_PATH
+          buildozer version
 
-      - name: Build APK
+      - name: Build APK (verbose)
         run: |
           cd TVRemoteKivy
-          buildozer -v android debug 2>&1 | tail -50
+          buildozer -v android debug 2>&1
+
+      - name: List bin directory
+        if: always()
+        run: |
+          ls -la TVRemoteKivy/bin/ || echo "bin dir not found"
+          find TVRemoteKivy -name "*.apk" 2>/dev/null || echo "No APK found"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
