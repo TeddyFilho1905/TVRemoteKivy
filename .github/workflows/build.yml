@@ -6,24 +6,38 @@ on:
 
 jobs:
   build:
-    # Ubuntu 22.04 mantém compatibilidade com as dependências usadas pelo Buildozer.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install stable Android SDK packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;35.0.0"
+          sdkmanager --list_installed
 
       - name: Install system dependencies
         run: |
@@ -32,15 +46,15 @@ jobs:
             git zip unzip \
             autoconf libtool pkg-config zlib1g-dev \
             libncurses5-dev libncursesw5-dev libtinfo5 \
-            cmake libffi-dev libssl-dev automake \
-            python3-pip
+            cmake libffi-dev libssl-dev automake
 
-      - name: Verify Java and Python
+      - name: Verify toolchain
         run: |
           java -version
           javac -version
           python --version
-          echo "JAVA_HOME=$JAVA_HOME"
+          sdkmanager --version
+          ls -la "$ANDROID_HOME/build-tools"
 
       - name: Install Buildozer
         run: |
@@ -49,20 +63,16 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/buildozer" version
 
-      # O buildozer.spec deve estar na raiz do repositório.
       - name: Build APK
-        run: |
-          buildozer -v android debug
+        run: buildozer -v android debug
 
-      - name: List generated APK
+      - name: Find generated APK
         if: always()
-        run: |
-          ls -lah bin/ || true
-          find . -maxdepth 4 -type f -name "*.apk" -print
+        run: find . -type f -name "*.apk" -print
 
       - name: Upload APK
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         with:
           name: tvremote-apk
           path: bin/*.apk
