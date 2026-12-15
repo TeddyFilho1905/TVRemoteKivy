@@ -1,107 +1,42 @@
-# TV Remote Kivy - Controle Remoto para Android TV
+# TV Remote Kivy — Android TV Remote Protocol v2
 
-Versão Python/Kivy do app de controle remoto para Philips Android TV (baseado no POP original).
+Este projeto mantém a interface Kivy e substitui a antiga tentativa REST em `:8008/:8009` pelo mesmo protocolo usado pelo controle Windows: Android TV Remote Protocol v2, via `androidtvremote2`.
 
-## 📱 Funcionalidades
+## O que foi alterado
 
-- ✅ Pareamento via código de 4 dígitos (porta 8009)
-- ✅ Controle completo: Navegação, OK, Voltar, Home, Menu
-- ✅ Volume: +, -, Mute
-- ✅ Canais: +, -
-- ✅ Apps rápidos: Netflix, YouTube, Prime Video, Disney+
-- ✅ Power (Liga/Desliga)
-- ✅ Configurações: IP da TV, auto-conectar, feedback tátil
-- ✅ Persistência de configurações (JSONStore)
+- Usa as portas padrão da biblioteca: 6466 para controle e 6467 para pareamento.
+- Tenta conectar com o certificado/chave já autorizados; se a TV recusar a autenticação, inicia o pareamento.
+- Salva `cert.pem` e `key.pem` no diretório privado de dados do aplicativo (`App.user_data_dir`), para reutilização após fechar e abrir o app.
+- Executa operações de rede fora da thread de interface e mantém o loop asyncio do protocolo em uma thread dedicada.
+- Traduz os comandos dos botões para os nomes Android reconhecidos pelo protocolo.
+- Atualiza `buildozer.spec` com `androidtvremote2`, `aiofiles`, `cryptography` e `protobuf`.
 
-## 🛠️ Requisitos para Build
+## Testes locais
 
-### Opção 1: Linux/WSL (Recomendado para Buildozer)
+Com Python e `androidtvremote2` instalados:
 
 ```bash
-# Ubuntu/WSL2
-sudo apt update && sudo apt install -y git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev automake
-
-# Instalar buildozer
-pip3 install --user buildozer
-
-# Adicionar ao PATH
-echo 'export PATH=$PATH:$HOME/.local/bin' >> ~/.bashrc
-source ~/.bashrc
-
-# Build
-cd TVRemoteKivy
-buildozer -v android debug
+python3 -m unittest discover -s tests -v
+python3 -m py_compile main.py tv_protocol.py tests/test_tv_protocol.py
 ```
 
-### Opção 2: Docker (Mais fácil, sem instalar dependências)
+Os testes usam uma biblioteca remota simulada (`FakeRemote`): verificam chamadas, armazenamento de credenciais, pareamento, conexão e comandos, sem contatar uma TV.
+
+## Compilar para Android
+
+Em um ambiente com Buildozer, Android SDK e NDK configurados:
 
 ```bash
-# Build usando Docker
-docker run --rm -v $(pwd):/home/user/app -w /home/user/app kivy/buildozer android debug
+buildozer android debug
 ```
 
-### Opção 3: GitHub Actions (Build na nuvem)
+A compilação Android ainda precisa ser executada no ambiente de build com SDK/NDK. Este ambiente de análise não tem Buildozer/SDK/NDK configurados, portanto não foi possível produzir ou validar um APK aqui. A primeira compilação deve confirmar que as receitas Android disponíveis compilam `cryptography` e `protobuf` para a versão do Python-for-Android selecionada.
 
-Crie `.github/workflows/build.yml`:
+## Parear e conectar
 
-```yaml
-name: Build APK
-on: [push, workflow_dispatch]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build with Buildozer
-        uses: kivy/buildozer-action@v1
-        with:
-          workdir: TVRemoteKivy
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: tvremote-apk
-          path: TVRemoteKivy/bin/*.apk
-```
+1. Instale o APK no Android e mantenha o telefone e a TV na mesma rede local.
+2. Abra o app, informe `192.168.1.128` (ou o IP atual da TV) e toque em **Conectar**.
+3. No primeiro uso, confirme na TV que ela deve aceitar um novo controle; digite no app o código mostrado na TV.
+4. Nos usos seguintes, o app tenta reutilizar a identidade TLS guardada e reconectar sem novo pareamento.
 
-## 🚀 Como usar o APK
-
-1. Instale o APK no celular Android
-2. Abra o app "TV Remote"
-3. Toque em **Conectar** → digite o IP da TV (ex: `192.168.1.128`)
-4. Digite o código de 4 dígitos que aparece na TV
-5. Pronto! Use os botões na tela
-
-## 🔧 Como encontrar o IP da TV
-
-- **Pela TV**: Configurações → Rede → Status da rede
-- **Pelo roteador**: Lista de dispositivos DHCP → procure "Philips" ou "Android TV"
-- **Pelo app** (após pareado): Configurações → IP da TV
-
-## 📋 Baseado no POP original
-
-Este app replica a funcionalidade do script Python `controle_tv.py` do POP:
-- **POP**: Controlar a TV Philips Android pelo PC (Windows)
-- **Método**: API DIAL/REST nas portas 8008 (comandos) e 8009 (pareamento)
-
-## 📂 Estrutura do Projeto
-
-```
-TVRemoteKivy/
-├── main.py           # App principal (Kivy)
-├── buildozer.spec    # Configuração do Buildozer
-├── README.md         # Este arquivo
-└── bin/              # APK gerado (após build)
-```
-
-## 🐛 Solução de Problemas
-
-| Problema | Solução |
-|----------|---------|
-| "TV não encontrada" | Verifique IP, mesma rede Wi-Fi, TV ligada |
-| Código não aparece | Tela da TV deve estar ligada; cancele e tente novamente |
-| Build falha no Windows | Use WSL2, Docker ou GitHub Actions |
-| App fecha ao abrir | Verifique `logcat` via `adb logcat` |
-
-## 📄 Licença
-
-Uso pessoal. Baseado em engenharia reversa da API DIAL/REST da Philips Android TV.
+Se a TV não estiver acessível, confirme IP/rede e se o Android permite tráfego de rede local. Não compartilhe `key.pem`: trata-se da chave privada de pareamento.

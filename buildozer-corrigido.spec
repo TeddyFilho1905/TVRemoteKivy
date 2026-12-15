@@ -7,7 +7,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json
 source.exclude_dirs = tests,bin,venv,__pycache__,.git,buildozer
 version = 1.0.0
-requirements = python3,kivy,requests,urllib3,certifi,chardet,idna
+requirements = python3,kivy,androidtvremote2,aiofiles,cryptography,protobuf
 orientation = portrait
 fullscreen = 0
 

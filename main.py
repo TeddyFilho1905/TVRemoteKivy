@@ -4,7 +4,6 @@ TV Remote App - Controle remoto simples para Philips Android TV
 Baseado no POP: Controlar a TV Philips Android pelo PC (Windows)
 """
 
-import json
 import threading
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
@@ -18,95 +17,10 @@ from kivy.storage.jsonstore import JsonStore
 from kivy.clock import Clock
 from kivy.logger import Logger
 from kivy.metrics import dp
+from tv_protocol import AndroidTVController
 
-try:
-    import requests
-    REQUESTS_AVAILABLE = True
-except ImportError:
-    REQUESTS_AVAILABLE = False
-    Logger.warning("TVRemote: requests não disponível, usando urllib")
-
-import urllib.request
-
-# Configurações
+# O transporte é implementado por androidtvremote2 (Android TV Remote Protocol v2).
 STORE_FILE = 'tv_remote_config.json'
-
-
-class TVController:
-    """Controla a comunicação com a Android TV via API REST/DIAL"""
-
-    def __init__(self, ip_address):
-        self.ip = ip_address
-        self.base_url = f'http://{ip_address}:8008'
-        self.pairing_url = f'http://{ip_address}:8009'
-        self.session_token = None
-        self.paired = False
-
-    def _request(self, url, method='POST', data=None, timeout=3):
-        """Faz requisição HTTP"""
-        if REQUESTS_AVAILABLE:
-            try:
-                headers = {'Content-Type': 'application/json'}
-                if self.session_token:
-                    headers['Authorization'] = f'Bearer {self.session_token}'
-
-                if method == 'POST':
-                    resp = requests.post(url, json=data, headers=headers, timeout=timeout)
-                else:
-                    resp = requests.get(url, headers=headers, timeout=timeout)
-                return resp.status_code == 200, resp.text
-            except Exception as e:
-                return False, str(e)
-        else:
-            # Fallback com urllib
-            try:
-                req_data = json.dumps(data).encode() if data else None
-                headers = {'Content-Type': 'application/json'}
-                if self.session_token:
-                    headers['Authorization'] = f'Bearer {self.session_token}'
-
-                req = urllib.request.Request(url, data=req_data, headers=headers, method=method)
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    return resp.status == 200, resp.read().decode()
-            except Exception as e:
-                return False, str(e)
-
-    def check_connection(self):
-        """Verifica se a TV está acessível"""
-        success, _ = self._request(f'{self.base_url}/status', 'GET', timeout=2)
-        return success
-
-    def start_pairing(self):
-        """Inicia processo de pareamento"""
-        success, response = self._request(f'{self.pairing_url}/pair', 'POST', {})
-        if success:
-            try:
-                data = json.loads(response)
-                return True, data.get('message', 'Código exibido na TV')
-            except:
-                return True, 'Código exibido na TV'
-        return False, response
-
-    def submit_pairing_code(self, code):
-        """Envia código de pareamento"""
-        success, response = self._request(f'{self.pairing_url}/pair', 'POST', {'code': code})
-        if success:
-            try:
-                data = json.loads(response)
-                self.session_token = data.get('token')
-                self.paired = True
-                return True, data.get('message', 'Pareado com sucesso')
-            except:
-                self.paired = True
-                return True, 'Pareado com sucesso'
-        return False, response
-
-    def send_key(self, key):
-        """Envia tecla para a TV"""
-        if not self.paired:
-            return False, 'Não pareado'
-        success, resp = self._request(f'{self.base_url}/keypress/{key}', 'POST', {})
-        return success, resp
 
 
 class TVRemoteApp(App):
@@ -250,7 +164,7 @@ class TVRemoteApp(App):
 
     def toggle_connection(self, instance):
         """Conecta/desconecta"""
-        if self.controller and self.controller.paired:
+        if self.controller and self.controller.connected:
             self.disconnect()
         else:
             self.show_ip_dialog()
@@ -292,109 +206,126 @@ class TVRemoteApp(App):
                 return self.store.get('config').get('ip', '')
         except:
             pass
-        return ''
+        return '192.168.1.128'
+
+    def _run_background(self, fn, on_success, operation_name, on_error=None):
+        """Executa I/O de rede fora da thread da interface."""
+        def worker():
+            try:
+                result = fn()
+            except Exception as exc:
+                Logger.exception(f'TVRemote: {operation_name} falhou: {exc}')
+                message = f'{operation_name}: {exc}'
+                if on_error:
+                    Clock.schedule_once(lambda dt, msg=message: on_error(msg), 0)
+                else:
+                    Clock.schedule_once(lambda dt, msg=message: self.connection_failed(msg), 0)
+            else:
+                Clock.schedule_once(lambda dt: on_success(result), 0)
+        threading.Thread(target=worker, name=f'tv-{operation_name}', daemon=True).start()
 
     def connect_to_tv(self, ip):
-        """Conecta à TV"""
-        self.controller = TVController(ip)
-        self.status_label.text = 'Conectando...'
+        """Tenta primeiro a conexão com certificado já pareado; se não houver, pareia."""
+        if self.controller:
+            try:
+                self.controller.close()
+            except Exception:
+                Logger.exception('TVRemote: erro ao fechar conexão anterior')
+        self.controller = AndroidTVController(ip, self.user_data_dir)
+        self.status_label.text = 'Conectando via Android TV Remote...'
         self.status_label.color = (1, 0.8, 0.2, 1)
         self.btn_connect.disabled = True
 
-        def check_and_pair(dt):
-            if self.controller.check_connection():
-                self.status_label.text = 'TV encontrada - Pareando...'
-                success, msg = self.controller.start_pairing()
-                if success:
-                    self.show_pairing_code_dialog(msg)
-                else:
-                    self.connection_failed(f'Erro no pareamento: {msg}')
-            else:
-                self.connection_failed('TV não encontrada. Verifique IP e rede.')
+        def success(_):
+            self.connected()
+        def needs_pairing(msg):
+            Logger.info(f'TVRemote: conexão sem credenciais válidas; iniciando pareamento: {msg}')
+            self.status_label.text = 'Pareamento necessário'
+            self.start_pairing()
+        self._run_background(self.controller.connect, success, 'Conexão', on_error=needs_pairing)
 
-        Clock.schedule_once(check_and_pair, 0.5)
+    def start_pairing(self):
+        if not self.controller:
+            self.show_error('Informe primeiro o IP da TV.')
+            return
+        self.status_label.text = 'Solicitando pareamento na TV...'
+        self.btn_connect.disabled = True
+        def ready(_):
+            self.btn_connect.disabled = False
+            self.show_pairing_code_dialog('Código exibido na TV')
+        self._run_background(self.controller.start_pairing, ready, 'Início do pareamento')
 
     def show_pairing_code_dialog(self, msg):
-        """Mostra dialog para digitar código de pareamento"""
+        """Pede o código mostrado na TV e finaliza o pareamento seguro."""
         content = BoxLayout(orientation='vertical', spacing=dp(10), padding=dp(20))
-        content.add_widget(Label(text=f'{msg}\nDigite o código de 4 dígitos:'))
-
+        content.add_widget(Label(text=f'{msg}\nDigite o código exibido na TV:'))
         code_input = TextInput(multiline=False, size_hint_y=None, height=dp(50),
-                                input_filter='int', halign='center', font_size=dp(24))
+                               input_filter='int', halign='center', font_size=dp(24))
         content.add_widget(code_input)
-
         btn_layout = BoxLayout(spacing=dp(10))
-        btn_ok = Button(text='Confirmar')
-        btn_cancel = Button(text='Cancelar')
-        btn_layout.add_widget(btn_ok)
-        btn_layout.add_widget(btn_cancel)
+        btn_ok, btn_cancel = Button(text='Confirmar'), Button(text='Cancelar')
+        btn_layout.add_widget(btn_ok); btn_layout.add_widget(btn_cancel)
         content.add_widget(btn_layout)
-
-        popup = Popup(title='Pareamento', content=content, size_hint=(0.9, 0.5))
-
-        def on_confirm(btn):
+        popup = Popup(title='Pareamento Android TV', content=content, size_hint=(0.9, 0.5))
+        def on_confirm(_):
             code = code_input.text.strip()
-            if len(code) == 4:
-                success, msg = self.controller.submit_pairing_code(code)
-                if success:
-                    self.connected()
-                else:
-                    self.show_error(f'Falha no pareamento: {msg}')
-            else:
-                self.show_error('Código deve ter 4 dígitos')
+            if not code:
+                self.show_error('Digite o código que aparece na TV.')
+                return
             popup.dismiss()
-
-        def on_cancel(btn):
-            self.disconnect()
+            self.status_label.text = 'Confirmando pareamento...'
+            self.btn_connect.disabled = True
+            self._run_background(lambda: self.controller.finish_pairing(code),
+                                 lambda result: self.connected(), 'Confirmação do pareamento')
+        def on_cancel(_):
             popup.dismiss()
-
-        btn_ok.bind(on_press=on_confirm)
-        btn_cancel.bind(on_press=on_cancel)
+            self.connection_failed('Pareamento cancelado.')
+        btn_ok.bind(on_press=on_confirm); btn_cancel.bind(on_press=on_cancel)
         popup.open()
 
     def connected(self):
-        """Callback quando conectado"""
-        self.status_label.text = 'Conectado ✓'
+        self.status_label.text = 'Conectado via Android TV Remote ✓'
         self.status_label.color = (0.2, 0.8, 0.3, 1)
         self.btn_connect.text = 'Desconectar'
         self.btn_connect.background_color = (0.8, 0.3, 0.3, 1)
         self.btn_connect.disabled = False
 
     def connection_failed(self, msg):
-        """Callback quando falha conexão"""
+        self.status_label.text = 'Desconectado / pareamento necessário'
+        self.status_label.color = (1, 0.3, 0.3, 1)
+        self.btn_connect.text = 'Conectar'
+        self.btn_connect.background_color = (0.2, 0.6, 0.9, 1)
+        self.btn_connect.disabled = False
+        if msg:
+            self.show_error(msg)
+
+    def disconnect(self):
+        if self.controller:
+            try:
+                self.controller.close()
+            except Exception as exc:
+                Logger.exception(f'TVRemote: erro ao desconectar: {exc}')
+            self.controller = None
         self.status_label.text = 'Desconectado'
         self.status_label.color = (1, 0.3, 0.3, 1)
         self.btn_connect.text = 'Conectar'
         self.btn_connect.background_color = (0.2, 0.6, 0.9, 1)
         self.btn_connect.disabled = False
-        self.show_error(msg)
-
-    def disconnect(self):
-        """Desconecta"""
-        if self.controller:
-            self.controller.paired = False
-            self.controller.session_token = None
-        self.status_label.text = 'Desconectado'
-        self.status_label.color = (1, 0.3, 0.3, 1)
-        self.btn_connect.text = 'Conectar'
-        self.btn_connect.background_color = (0.2, 0.6, 0.9, 1)
 
     def send_key(self, key):
-        """Envia tecla"""
-        if self.controller and self.controller.paired:
-            threading.Thread(target=self._send_key_thread, args=(key,), daemon=True).start()
-        else:
-            self.show_error('Não conectado à TV')
-
-    def _send_key_thread(self, key):
-        success, resp = self.controller.send_key(key)
-        if not success:
-            Clock.schedule_once(lambda dt: self.show_error(f'Erro: {resp}'), 0)
+        if not self.controller or not self.controller.connected:
+            self.show_error('Não conectado à TV. Conecte ou pareie primeiro.')
+            return
+        self._run_background(lambda: self.controller.send_key(key),
+                             lambda result: None, f'Comando {key}')
 
     def show_error(self, msg):
-        """Mostra erro em popup"""
-        popup = Popup(title='Erro', content=Label(text=msg), size_hint=(0.8, 0.3))
+        popup = Popup(title='Erro', content=Label(text=str(msg)), size_hint=(0.85, 0.35))
         popup.open()
+
+    def on_stop(self):
+        if self.controller:
+            self.controller.close()
 
 
 if __name__ == '__main__':
