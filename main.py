@@ -260,7 +260,7 @@ class TVRemoteApp(App):
         content = BoxLayout(orientation='vertical', spacing=dp(10), padding=dp(20))
         content.add_widget(Label(text=f'{msg}\nDigite o código exibido na TV:'))
         code_input = TextInput(multiline=False, size_hint_y=None, height=dp(50),
-                               input_filter='int', halign='center', font_size=dp(24))
+                       halign='center', font_size=dp(24))
         content.add_widget(code_input)
         btn_layout = BoxLayout(spacing=dp(10))
         btn_ok, btn_cancel = Button(text='Confirmar'), Button(text='Cancelar')
