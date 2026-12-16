@@ -66,8 +66,8 @@ class AndroidTVController:
 
     def finish_pairing(self, code, timeout=35):
         code = str(code).strip()
-        if not code or not code.isdigit():
-            raise ValueError("O código de pareamento deve conter apenas números.")
+        if len(code) != 6 or any(c not in "0123456789abcdefABCDEF" for c in code):
+            raise ValueError("O código de pareamento deve conter 6 caracteres hexadecimais.")
         async def operation():
             remote = await self._client()
             await remote.async_finish_pairing(code)
