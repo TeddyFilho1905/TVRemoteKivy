@@ -63,9 +63,9 @@ class AndroidTVControllerTests(unittest.TestCase):
 
     def test_pairing_finishes_then_connects_and_keeps_reconnecting(self):
         self.controller.start_pairing()
-        self.controller.finish_pairing(" 1234 ")
+        self.controller.finish_pairing(" 1A2B3C ")
         remote = FakeRemote.instances[0]
-        self.assertIn(("finish_pairing", "1234"), remote.calls)
+        self.assertIn(("finish_pairing", "1A2B3C"), remote.calls)
         self.assertIn("connect", remote.calls)
         self.assertIn("keep_reconnecting", remote.calls)
         self.assertTrue(self.controller.connected)
@@ -95,9 +95,12 @@ class AndroidTVControllerTests(unittest.TestCase):
             self.controller.send_key("UNKNOWN_KEY")
         self.assertFalse(any(call[0] == "key" for call in FakeRemote.instances[0].calls if isinstance(call, tuple)))
 
-    def test_pairing_code_must_be_numeric(self):
-        with self.assertRaisesRegex(ValueError, "apenas números"):
-            self.controller.finish_pairing("12a4")
+    def test_pairing_code_must_be_six_hex_characters(self):
+        for invalid_code in ("12a4", "12G456", "ABCDEF1"):
+            with self.subTest(code=invalid_code):
+                with self.assertRaisesRegex(ValueError, "6 caracteres hexadecimais"):
+                    self.controller.finish_pairing(invalid_code)
+        self.assertEqual(FakeRemote.instances, [])
 
     def test_key_table_covers_existing_kivy_controls(self):
         for key in ["UP", "DOWN", "LEFT", "RIGHT", "OK", "BACK", "HOME", "MENU",
