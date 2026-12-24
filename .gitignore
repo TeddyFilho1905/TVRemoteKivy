@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Buildozer / Android
+.buildozer/
+bin/
+
+# Certificados e chaves de pareamento da TV (nunca versionar)
+*.pem
+
+# Editores e sistema operacional
+.idea/
+.vscode/
+.DS_Store

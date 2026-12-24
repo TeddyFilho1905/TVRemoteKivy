@@ -1,0 +1,5 @@
+kivy
+androidtvremote2
+aiofiles
+cryptography
+protobuf
