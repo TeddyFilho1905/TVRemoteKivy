@@ -41,7 +41,7 @@ def main() -> None:
     android = {}
     for item in app["requirements"].split(","):
         name, version = normalized_requirement(item)
-        if name == "python3":
+        if name in {"python3", "hostpython3"}:
             continue
         if name in android:
             raise SystemExit(f"Duplicate Android dependency {name!r} in buildozer.spec")
