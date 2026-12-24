@@ -1,5 +1,5 @@
-kivy
-androidtvremote2
-aiofiles
-cryptography
-protobuf
+Kivy==2.3.2
+androidtvremote2==0.3.3
+aiofiles==25.1.0
+cryptography==46.0.3
+protobuf==7.37.1
