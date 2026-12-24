@@ -1,0 +1,25 @@
+# Configures GitHub-generated release notes (both the "Generate release notes"
+# button and generate_release_notes: true in release workflows).
+# Unlabeled PRs fall into "Other changes", so no merged PR is left out.
+
+changelog:
+  categories:
+    - title: New
+      labels:
+        - enhancement
+        - feature
+
+    - title: Fixed
+      labels:
+        - bug
+        - fix
+
+    - title: Maintenance
+      labels:
+        - documentation
+        - chore
+        - ci
+
+    - title: Other changes
+      labels:
+        - "*"
