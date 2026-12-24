@@ -84,6 +84,8 @@ buildozer android debug
 
 O APK gerado fica na pasta `bin/`. A configuração do pacote está em `buildozer.spec`; o commit do python-for-android, o NDK e as dependências de runtime estão fixados. Em uma instalação WSL existente, mantenha e reutilize o cache gerenciado em `~/.buildozer/`; localmente, Buildozer continua livre para provisionar componentes SDK ausentes. CI instala Android API 34 e Build Tools 36.0.0, aplicando `android.skip_update` apenas no checkout temporário do runner.
 
+O build está configurado para `arm64-v8a`, conforme o dispositivo-alvo documentado. Dispositivos Android que aceitam apenas ARM de 32 bits não são suportados por este APK; o build `armeabi-v7a` depende de uma correção ainda não validada na compilação Android da dependência `cryptography`.
+
 ## Como parear e conectar na TV
 
 1. Instale o APK no Android e conecte o telefone e a TV na **mesma rede Wi-Fi**.

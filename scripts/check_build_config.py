@@ -60,6 +60,11 @@ def main() -> None:
         raise SystemExit("p4a.commit must be a full 40-character lowercase Git SHA")
     if app.get("p4a.branch", "").strip() != "develop":
         raise SystemExit("p4a.branch must remain the branch containing the pinned commit")
+    archs = [arch.strip() for arch in app.get("android.archs", "").split(",") if arch.strip()]
+    if archs != ["arm64-v8a"]:
+        raise SystemExit(
+            "android.archs must remain arm64-v8a until the armv7 cryptography build is fixed"
+        )
     if app.getboolean("android.skip_update", fallback=False):
         raise SystemExit("Keep android.skip_update unset so local Buildozer can provision the SDK")
 
